@@ -1,6 +1,6 @@
 ---
 name: skill-audit
-description: Audit the user's installed Claude Code skills - list every skill, explain in plain words what each one does, when to use it and what to say to trigger it, count how often each was actually used in past sessions, and propose moving unused ones to an archive folder (reversible, never deleted). Use when the user asks which skills they have, what a skill does or how to use it, which ones they use or never use, wants to clean up, declutter or slim down skills, says Claude picks the wrong skill or has too many skills, asks for a skill guide, or types /skill-audit. Also for "스킬 정리", "안 쓰는 스킬", "내 스킬 뭐 있어", "이 스킬 뭐야", "스킬 사용법", "스킬 안내서", "스킬 사용 기록".
+description: Audit the user's installed Claude Code skills - list every skill, explain in plain words what each one does, when to use it and what to say to trigger it, count how often each was actually used in past sessions, propose moving unused ones to an archive folder (reversible, never deleted), find skills whose descriptions overlap, and make skills that belong to one kind of work load only in the projects where that work happens. Use when the user asks which skills they have, what a skill does or how to use it, which ones they use or never use, wants to clean up, declutter or slim down skills, says Claude picks the wrong skill or has too many skills, asks for a skill guide, wants different skills for different projects, or types /skill-audit. Also for "스킬 정리", "안 쓰는 스킬", "내 스킬 뭐 있어", "이 스킬 뭐야", "스킬 사용법", "스킬 안내서", "스킬 사용 기록", "겹치는 스킬", "프로젝트별 스킬".
 ---
 
 # Skill audit
@@ -71,6 +71,34 @@ Rules for how you explain it:
 
 If a personal skill and a plugin or project skill share a name, archiving by name moves the personal one; the script says what it left alone. Never delete skill folders, and never run `--yes` without the user approving that exact list. Skills that come from a plugin cannot be archived: tell the user to remove them with `/plugin`. Project skills (in `./.claude/skills`) are left alone unless the user names them or agrees to `--project`, because they belong to a repository other people may share.
 
+## 5. Overlaps and per-project sets
+
+Use this when the user says Claude picks the wrong skill, asks which skills overlap, or wants different skills for different kinds of work. The idea: instead of choosing a skill before every task, each project loads only the skills its work needs, and Claude keeps choosing inside that smaller set.
+
+1. Find overlaps:
+   ```bash
+   python3 ".../scripts/audit.py" overlap
+   ```
+   It lists pairs whose descriptions share their distinctive words, with each one's call count. These are word matches, not findings: read both descriptions, and report only pairs where one request really could go to either (`ig-viral` and `yt-viral` both answer "find viral videos"). Skills of one family rarely collide; twins across families do. Suggest the fix in words: keep the one they use, archive the other, or scope each to its own projects so they never meet.
+2. See the sets:
+   ```bash
+   python3 ".../scripts/audit.py" sets
+   ```
+   It lists which skills were used in which project folder, and proposes families or single skills used in two projects or fewer, with the `scope` command for each. A skill used from the home folder is never proposed (scoping would take it away from there).
+3. Judge each proposal before showing it. Drop:
+   - general tools meant for any project, however few projects the history shows (a launch check, a code review, a browser or terminal helper);
+   - proposals resting on one or two calls, unless the skill is plainly tied to one kind of work (Instagram skills to the folder where the user runs their Instagram account);
+   - folders that are not where the work happens. History records the folder a session started in, which may not be the project worked on. Ask the user when unsure.
+   Add projects the user names. Then show the exact list: which skills, which folders, and what changes ("these 13 Instagram skills will load only in these two folders; everywhere else Claude will not see them").
+4. Show the dry run, which moves nothing, then ask for a clear yes to that exact list:
+   ```bash
+   python3 ".../scripts/audit.py" scope --group ig --to <project> --to <project>
+   ```
+   Only then run it with `--yes`. It moves each skill to `<config>/skills-scoped/<name>/`, links it into `<project>/.claude/skills/`, and keeps the link out of git with `.git/info/exclude` (local, never committed). Running `scope` again with another `--to` adds a project.
+5. Tell the user the undo command it prints, that a new Claude Code session is needed, and that the skills now appear only in sessions started in those folders or below them.
+
+Only personal skills can be scoped. A scoped skill is listed with source `scoped`; archive it only after `unscope`. Never scope skill-audit itself.
+
 ## Undo
 
 ```bash
@@ -80,3 +108,11 @@ python3 ".../scripts/audit.py" restore ig-dm --yes          # put one skill back
 ```
 
 Archived skills sit in `<config>/skills-archive/<batch>/`, where `<config>` is `$CLAUDE_CONFIG_DIR` or `~/.claude`. Two skills with the same folder name in one batch are kept side by side (`name__project`). Restore lists anything it could not put back because something already sits at the original place, and exits with an error when nothing moved: tell the user exactly which ones did not come back.
+
+```bash
+python3 ".../scripts/audit.py" scoped               # list scoped skills and their projects
+python3 ".../scripts/audit.py" unscope ig-dm --yes  # load one everywhere again
+python3 ".../scripts/audit.py" unscope --all --yes  # undo every scope
+```
+
+`unscope` removes only the links `scope` made and the exclude lines it added, then puts each skill back where it was (a skill that was a link becomes the same link again).
